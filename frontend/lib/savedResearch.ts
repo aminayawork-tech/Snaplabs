@@ -1,5 +1,5 @@
 // Saved research: localStorage gives instant reads; /api/research (Redis) makes it follow you across browsers.
-export type ResearchKind = "trends" | "competitor" | "audience" | "social";
+export type ResearchKind = "trends" | "competitor" | "audience" | "social" | "keywords" | "backlinks";
 
 export interface SavedEntry<T> {
   key: string;

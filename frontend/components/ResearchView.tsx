@@ -4,6 +4,7 @@ import TrendsView from "@/components/TrendsView";
 import CompetitorView from "@/components/CompetitorView";
 import SocialListeningView from "@/components/SocialListeningView";
 import AudienceView from "@/components/AudienceView";
+import KeywordResearchView from "@/components/KeywordResearchView";
 import type { ResearchTab, Keyword } from "@/lib/types";
 
 const TABS: { key: ResearchTab; label: string; desc: string; icon: React.ReactNode }[] = [
@@ -12,6 +13,12 @@ const TABS: { key: ResearchTab; label: string; desc: string; icon: React.ReactNo
     label: "Keyword Trends",
     desc: "Search volume & rising keywords",
     icon: <svg viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 stroke-current"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>,
+  },
+  {
+    key: "keywords",
+    label: "Keyword Research",
+    desc: "Volume, difficulty, clusters & backlinks",
+    icon: <svg viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 stroke-current"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/><line x1="11" y1="8" x2="11" y2="14"/></svg>,
   },
   {
     key: "competitor",
@@ -95,6 +102,9 @@ export default function ResearchView({ auditKeywords = [], bizName, initialCateg
       {/* Active tool — all mounted, only active one shown */}
       <div className={tab === "trends" ? "" : "hidden"}>
         <TrendsView key={trendsKey} auditKeywords={auditKeywords} bizName={bizName} initialCategory={trendsKeyword} />
+      </div>
+      <div className={tab === "keywords" ? "" : "hidden"}>
+        <KeywordResearchView />
       </div>
       <div className={tab === "competitor" ? "" : "hidden"}>
         <CompetitorView />

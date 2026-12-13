@@ -3,7 +3,7 @@ import { kv, kvConfigured } from "@/lib/kv";
 
 export const dynamic = "force-dynamic";
 
-const KINDS = new Set(["trends", "competitor", "audience", "social"]);
+const KINDS = new Set(["trends", "competitor", "audience", "social", "keywords", "backlinks"]);
 const MAX_ENTRIES = 50;
 const MAX_BYTES = 900_000;
 

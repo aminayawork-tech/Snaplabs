@@ -1,5 +1,5 @@
 export type View = "home" | "running" | "results" | "saved" | "research" | "briefing";
-export type ResearchTab = "trends" | "competitor" | "social" | "audience";
+export type ResearchTab = "trends" | "keywords" | "competitor" | "social" | "audience";
 
 export interface Client {
   id: number;
