@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   if (!dfsConfigured()) {
     // Free mode: domain authority from Open PageRank; backlink lists need a paid index.
     if (!process.env.OPENPAGERANK_API_KEY) {
-      return Response.json({ error: "not_configured", message: "Add a free OPENPAGERANK_API_KEY (domcop.com/openpagerank) in Vercel to see any site's domain authority. Full backlink lists need DataForSEO." }, { status: 503 });
+      return Response.json({ error: "not_configured", message: "Domain authority needs an Open PageRank key on a paid plan (free keys only work from one fixed IP address, which Vercel doesn't have). Full backlink lists need DataForSEO." }, { status: 503 });
     }
     try {
       const [a] = (await domainAuthority([target.split("/")[0]])) ?? [];

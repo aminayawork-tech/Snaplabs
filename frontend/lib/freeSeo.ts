@@ -92,21 +92,51 @@ export async function serperSearch(q: string, country: string, language: string)
 
 export interface DomainAuthority { domain: string; authority: number | null; globalRank: number | null }
 
-// Open PageRank scores domains 0-10 from Common Crawl link data. Returned here on a 0-100 scale.
+// Open PageRank (now run by Keywords Everywhere) scores domains 0-10; returned here on a 0-100 scale.
+// Free keys are locked to one IPv4 address, so they only work from a fixed-IP server; Vercel needs a paid plan.
 export async function domainAuthority(domains: string[]): Promise<DomainAuthority[] | null> {
   const key = process.env.OPENPAGERANK_API_KEY;
   if (!key || !domains.length) return null;
-  const params = domains.map((d) => `domains[]=${encodeURIComponent(d.replace(/^www\./, ""))}`).join("&");
-  const res = await fetch(`https://openpagerank.com/api/v1.0/getPageRank?${params}`, { headers: { "API-OPR": key }, cache: "no-store" });
+  const res = await fetch("https://openpagerank.keywordseverywhere.com/v1/domains/bulk", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ domains: domains.map((d) => d.replace(/^www\./, "")).slice(0, 100) }),
+    cache: "no-store",
+  });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const data: any = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(res.status === 401 ? "Open PageRank rejected the API key. Check OPENPAGERANK_API_KEY in Vercel." : `Open PageRank error ${res.status}`);
+  if (!res.ok) {
+    const type = data?.error?.type ?? "";
+    if (type === "address_error" || res.status === 403) throw new Error("Open PageRank free keys only work from one fixed IP address, and Vercel's addresses change. It needs a paid Open PageRank plan; using the built-in estimate instead.");
+    if (res.status === 401) throw new Error("Open PageRank rejected the API key. Check OPENPAGERANK_API_KEY in Vercel.");
+    throw new Error(data?.error?.message ?? `Open PageRank error ${res.status}`);
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data.response ?? []).map((r: any) => ({
+  return (data.results ?? []).map((r: any) => ({
     domain: r.domain,
-    authority: typeof r.page_rank_decimal === "number" && r.status_code === 200 ? Math.round(r.page_rank_decimal * 10) : null,
-    globalRank: r.rank ? Number(r.rank) : null,
+    authority: r.found && typeof r.open_page_rank === "number" ? Math.round(r.open_page_rank * 10) : null,
+    globalRank: r.rank ?? null,
   }));
+}
+
+// Keyless fallback: rough authority by the kind of site. Big brands and .gov/.edu are hard to outrank;
+// forums ranking usually signal a content gap; small sites are the easiest to beat.
+const BIG_SITES = new Set([
+  "wikipedia.org", "youtube.com", "amazon.com", "facebook.com", "linkedin.com", "instagram.com", "tiktok.com", "x.com", "twitter.com",
+  "indeed.com", "glassdoor.com", "ziprecruiter.com", "nytimes.com", "forbes.com", "cnn.com", "bbc.com", "bbc.co.uk", "theguardian.com",
+  "webmd.com", "healthline.com", "mayoclinic.org", "clevelandclinic.org", "medicalnewstoday.com", "verywellhealth.com", "hopkinsmedicine.org",
+  "usnews.com", "investopedia.com", "nerdwallet.com", "hubspot.com", "apple.com", "microsoft.com", "google.com", "yelp.com",
+  "tripadvisor.com", "walmart.com", "target.com", "etsy.com", "ebay.com", "pinterest.com", "coursera.org", "britannica.com", "merriam-webster.com",
+]);
+const FORUMS = new Set(["reddit.com", "quora.com", "medium.com", "answers.com", "stackexchange.com", "allnurses.com"]);
+
+export function heuristicAuthority(domain: string): number {
+  const d = domain.replace(/^www\./, "").toLowerCase();
+  const root = d.split(".").slice(-2).join(".");
+  if (BIG_SITES.has(d) || BIG_SITES.has(root)) return 90;
+  if (/\.(gov|edu)(\.[a-z]{2})?$/.test(d)) return 80;
+  if (FORUMS.has(root)) return 45;
+  return 30;
 }
 
 // Difficulty estimate: authority of the domains in the top 10, weighting the top positions more.

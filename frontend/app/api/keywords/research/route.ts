@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { dfs, dfsConfigured, DfsError } from "@/lib/dataforseo";
 import { SEO_COUNTRIES } from "@/lib/seoCountries";
-import { autocompleteIdeas, isQuestion, guessIntent, serperSearch, domainAuthority, estimateDifficulty, seedTrend } from "@/lib/freeSeo";
+import { autocompleteIdeas, isQuestion, guessIntent, serperSearch, domainAuthority, estimateDifficulty, seedTrend, heuristicAuthority, type DomainAuthority } from "@/lib/freeSeo";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -155,14 +155,20 @@ export async function POST(req: NextRequest) {
 
     let kd: number | null = null;
     if (serp.length) {
-      const authority = await safe("kd", () => domainAuthority([...new Set(serp.map((r) => r.domain))]), null);
+      const domains = [...new Set(serp.map((r) => r.domain))];
+      let authority: DomainAuthority[] | null = null;
+      try {
+        authority = await domainAuthority(domains);
+      } catch (e) {
+        notes.kd = e instanceof Error ? e.message : "Open PageRank failed; using the built-in estimate.";
+      }
       if (authority) {
-        kd = estimateDifficulty(serp.map((r) => r.domain), authority);
         const byDomain = new Map(authority.map((a) => [a.domain, a.authority]));
         serp = serp.map((r) => ({ ...r, authority: byDomain.get(r.domain.replace(/^www\./, "")) ?? null }));
-      } else if (!errors.kd) {
-        notes.kd = "Add a free OPENPAGERANK_API_KEY (domcop.com/openpagerank) in Vercel to estimate difficulty from who ranks.";
+      } else {
+        authority = domains.map((d) => ({ domain: d.replace(/^www\./, ""), authority: heuristicAuthority(d), globalRank: null }));
       }
+      kd = estimateDifficulty(serp.map((r) => r.domain), authority);
     }
     seed = { keyword, volume: null, kd, cpc: null, competition: null, intent: guessIntent(keyword), trend, popularity: null };
   }

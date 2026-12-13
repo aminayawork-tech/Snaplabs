@@ -324,7 +324,7 @@ export default function KeywordResearchView() {
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
               {(data.mode === "free" ? [
                 { label: "Keyword ideas", value: data.ideas.length, sub: "from Google Autocomplete" },
-                { label: "Difficulty (est.)", value: data.seed?.kd ?? "—", sub: data.seed?.kd != null ? `${kdBand(data.seed.kd).label} · from who ranks` : "needs Open PageRank key" },
+                { label: "Difficulty (est.)", value: data.seed?.kd ?? "—", sub: data.seed?.kd != null ? `${kdBand(data.seed.kd).label} · from who ranks` : "needs Google results (Serper key)" },
                 { label: "Questions", value: (data.questions?.length ?? 0) + data.paa.length, sub: "people are asking" },
                 { label: "Intent (est.)", value: data.seed?.intent ?? "—", sub: "" },
               ] : [
