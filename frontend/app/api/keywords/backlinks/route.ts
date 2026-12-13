@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { dfs, dfsConfigured, DfsError } from "@/lib/dataforseo";
+import { domainAuthority } from "@/lib/freeSeo";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -14,10 +15,23 @@ export async function POST(req: NextRequest) {
   const { target: rawTarget, fresh } = await req.json();
   const target = cleanTarget(String(rawTarget ?? ""));
   if (!target || !/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/.test(target)) return Response.json({ error: "Enter a domain like example.com" }, { status: 400 });
-  if (!dfsConfigured()) {
-    return Response.json({ error: "not_configured", message: "Add DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in Vercel to turn on the backlink checker." }, { status: 503 });
-  }
   const hit = cache.get(target);
+  if (!dfsConfigured()) {
+    // Free mode: domain authority from Open PageRank; backlink lists need a paid index.
+    if (!process.env.OPENPAGERANK_API_KEY) {
+      return Response.json({ error: "not_configured", message: "Add a free OPENPAGERANK_API_KEY (domcop.com/openpagerank) in Vercel to see any site's domain authority. Full backlink lists need DataForSEO." }, { status: 503 });
+    }
+    try {
+      const [a] = (await domainAuthority([target.split("/")[0]])) ?? [];
+      return Response.json({
+        mode: "free", target,
+        summary: { rank: a?.authority ?? null, globalRank: a?.globalRank ?? null, backlinks: null, referringDomains: null, referringMainDomains: null, dofollow: null, brokenBacklinks: null, spamScore: null },
+        backlinks: [], referringDomains: [],
+      });
+    } catch (e) {
+      return Response.json({ error: e instanceof Error ? e.message : "Something went wrong." }, { status: 502 });
+    }
+  }
   if (hit && !fresh && Date.now() - hit.at < CACHE_TTL) return Response.json(hit.payload);
 
   try {
@@ -29,6 +43,7 @@ export async function POST(req: NextRequest) {
     ]);
     const s = summaryRes[0] ?? {};
     const payload = {
+      mode: "dataforseo",
       target,
       summary: {
         rank: s.rank ?? null,

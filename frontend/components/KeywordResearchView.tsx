@@ -5,17 +5,20 @@ import { downloadCSV } from "@/lib/csv";
 import { getSaved, putSaved, listSaved, deleteSaved, syncSaved } from "@/lib/savedResearch";
 import { RecentResearch, SavedBar, type RecentItem } from "./RecentResearch";
 
-interface KeywordRow { keyword: string; volume: number | null; kd: number | null; cpc: number | null; competition: string | null; intent: string | null; trend: number[] }
-interface Cluster { name: string; pillar: string; intent: string; keywords: KeywordRow[]; volume: number; avgKd: number | null }
-interface SerpRow { position: number | null; title: string; url: string; domain: string; description: string }
+interface KeywordRow { keyword: string; volume: number | null; kd: number | null; cpc: number | null; competition: string | null; intent: string | null; trend: number[]; popularity?: number | null }
+interface Cluster { name: string; pillar: string; intent: string; keywords: KeywordRow[]; volume: number; popularity?: number; avgKd: number | null }
+interface SerpRow { position: number | null; title: string; url: string; domain: string; description: string; authority?: number | null }
 interface Paa { question: string; answer: string; url: string }
 interface ResearchData {
-  keyword: string; country: string; seed: KeywordRow | null; ideas: KeywordRow[]; longtail: KeywordRow[];
-  clusters: Cluster[]; paa: Paa[]; related: string[]; serp: SerpRow[]; serpFeatures: string[]; errors: Record<string, string>;
+  mode?: "free" | "dataforseo";
+  keyword: string; country: string; seed: KeywordRow | null; ideas: KeywordRow[]; longtail: KeywordRow[]; questions?: string[];
+  clusters: Cluster[]; paa: Paa[]; related: string[]; serp: SerpRow[]; serpFeatures: string[];
+  errors: Record<string, string>; notes?: Record<string, string>;
 }
 interface BacklinkData {
+  mode?: "free" | "dataforseo";
   target: string;
-  summary: { rank: number | null; backlinks: number; referringDomains: number; referringMainDomains: number; dofollow: number; brokenBacklinks: number; spamScore: number | null };
+  summary: { rank: number | null; globalRank?: number | null; backlinks: number | null; referringDomains: number | null; referringMainDomains: number | null; dofollow: number | null; brokenBacklinks: number | null; spamScore: number | null };
   backlinks: { urlFrom: string; domainFrom: string; domainRank: number | null; urlTo: string; anchor: string; dofollow: boolean; type: string; firstSeen: string }[];
   referringDomains: { domain: string; rank: number | null; backlinks: number; firstSeen: string }[];
 }
@@ -58,7 +61,7 @@ const btn = "flex items-center gap-1.5 text-xs font-semibold border border-slate
 const DownloadIcon = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-3.5 h-3.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>;
 
 function KeywordTable({ rows, onPick, filename }: { rows: KeywordRow[]; onPick: (kw: string) => void; filename: string }) {
-  const [sort, setSort] = useState<{ col: keyof KeywordRow; dir: 1 | -1 }>({ col: "volume", dir: -1 });
+  const [sort, setSort] = useState<{ col: keyof KeywordRow; dir: 1 | -1 }>({ col: rows.some((r) => r.popularity != null) ? "popularity" : "volume", dir: -1 });
   const [maxKd, setMaxKd] = useState(100);
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -83,28 +86,34 @@ function KeywordTable({ rows, onPick, filename }: { rows: KeywordRow[]; onPick: 
   );
 
   if (!rows.length) return <p className="text-sm text-slate-400 py-10 text-center">No keywords found.</p>;
+  const free = rows.some((r) => r.popularity != null);
+  const hasKd = rows.some((r) => r.kd !== null);
+  const hasCpc = rows.some((r) => r.cpc !== null);
+  const hasTrend = rows.some((r) => r.trend.length > 1);
 
   return (
     <div>
       <div className="flex items-center gap-2 flex-wrap mb-3">
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter keywords…"
           className="flex-1 min-w-[160px] border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-[#275fe8]" />
-        <select value={maxKd} onChange={(e) => setMaxKd(Number(e.target.value))} className="border border-slate-200 rounded-lg px-2 py-1.5 text-sm bg-white">
+        {hasKd && <select value={maxKd} onChange={(e) => setMaxKd(Number(e.target.value))} className="border border-slate-200 rounded-lg px-2 py-1.5 text-sm bg-white">
           <option value={100}>Any difficulty</option>
           <option value={29}>Easy (KD ≤ 29)</option>
           <option value={49}>Up to medium (KD ≤ 49)</option>
           <option value={69}>Up to hard (KD ≤ 69)</option>
-        </select>
+        </select>}
         <span className="text-xs text-slate-400">{filtered.length} keywords</span>
-        <button className={btn} onClick={() => downloadCSV(filename, ["Keyword", "Volume", "KD", "Difficulty", "CPC", "Competition", "Intent", "Trend (12 mo)"],
-          filtered.map((r) => [r.keyword, r.volume, r.kd, kdBand(r.kd).label, r.cpc, r.competition, r.intent, r.trend.join(" ")]))}>
+        <button className={btn} onClick={() => free
+          ? downloadCSV(filename, ["Keyword", "Popularity (est. 1-100)", "Intent (est.)", "Words"], filtered.map((r) => [r.keyword, r.popularity, r.intent, r.keyword.split(/\s+/).length]))
+          : downloadCSV(filename, ["Keyword", "Volume", "KD", "Difficulty", "CPC", "Competition", "Intent", "Trend (12 mo)"],
+              filtered.map((r) => [r.keyword, r.volume, r.kd, kdBand(r.kd).label, r.cpc, r.competition, r.intent, r.trend.join(" ")]))}>
           <DownloadIcon />Export CSV
         </button>
       </div>
       <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-xs text-left">
-            <tr>{th("keyword", "Keyword")}{th("volume", "Volume", "text-right")}{th("kd", "KD")}{th("cpc", "CPC", "text-right")}{th("intent", "Intent")}<th className="px-3 py-2.5 font-semibold text-slate-500">Trend</th></tr>
+            <tr>{th("keyword", "Keyword")}{free ? th("popularity", "Popularity (est.)") : th("volume", "Volume", "text-right")}{hasKd && th("kd", "KD")}{hasCpc && th("cpc", "CPC", "text-right")}{th("intent", free ? "Intent (est.)" : "Intent")}{hasTrend && <th className="px-3 py-2.5 font-semibold text-slate-500">Trend</th>}</tr>
           </thead>
           <tbody>
             {visible.map((r) => (
@@ -112,11 +121,18 @@ function KeywordTable({ rows, onPick, filename }: { rows: KeywordRow[]; onPick: 
                 <td className="px-3 py-2">
                   <button onClick={() => onPick(r.keyword)} className="text-left font-medium text-slate-800 hover:text-[#275fe8] hover:underline" title="Research this keyword">{r.keyword}</button>
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums text-slate-700">{fmt(r.volume)}</td>
-                <td className="px-3 py-2"><KdBadge kd={r.kd} /></td>
-                <td className="px-3 py-2 text-right tabular-nums text-slate-600">{money(r.cpc)}</td>
+                {free ? (
+                  <td className="px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-[#275fe8] rounded-full" style={{ width: `${r.popularity ?? 0}%` }} /></div>
+                      <span className="text-xs tabular-nums text-slate-500">{r.popularity}</span>
+                    </div>
+                  </td>
+                ) : <td className="px-3 py-2 text-right tabular-nums text-slate-700">{fmt(r.volume)}</td>}
+                {hasKd && <td className="px-3 py-2"><KdBadge kd={r.kd} /></td>}
+                {hasCpc && <td className="px-3 py-2 text-right tabular-nums text-slate-600">{money(r.cpc)}</td>}
                 <td className="px-3 py-2 text-xs text-slate-500 capitalize">{r.intent ?? "—"}</td>
-                <td className="px-3 py-2"><Spark data={r.trend} /></td>
+                {hasTrend && <td className="px-3 py-2"><Spark data={r.trend} /></td>}
               </tr>
             ))}
           </tbody>
@@ -132,7 +148,7 @@ function KeywordTable({ rows, onPick, filename }: { rows: KeywordRow[]; onPick: 
 function NotConfigured({ message }: { message: string }) {
   return (
     <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-sm text-amber-900">
-      <p className="font-semibold mb-1">DataForSEO isn&apos;t connected yet</p>
+      <p className="font-semibold mb-1">Not connected yet</p>
       <p className="text-xs mb-3">{message}</p>
       <ol className="text-xs space-y-1 list-decimal pl-4">
         <li>Sign up at dataforseo.com and add funds.</li>
@@ -236,7 +252,7 @@ export default function KeywordResearchView() {
     { key: "ideas", label: "Keyword Ideas", count: data.ideas.length },
     { key: "longtail", label: "Long-tail", count: data.longtail.length },
     { key: "clusters", label: "Clusters", count: data.clusters.length },
-    { key: "paa", label: "People Also Ask", count: data.paa.length },
+    { key: "paa", label: data.mode === "free" && !data.paa.length ? "Questions" : "People Also Ask", count: data.paa.length + (data.questions?.length ?? 0) },
     { key: "serp", label: "Google Results", count: data.serp.length },
   ] : [];
   const sectionError = data?.errors?.[section === "paa" ? "serp" : section];
@@ -284,6 +300,15 @@ export default function KeywordResearchView() {
         <div className="flex flex-col gap-4 mb-10">
           {savedAt && <SavedBar savedAt={savedAt} onRefresh={() => research(data.keyword, data.country, true)} />}
 
+          {data.mode === "free" && (
+            <div className="bg-[#f0f7ff] border border-[#bfdbfe] rounded-xl px-4 py-2.5 text-xs text-slate-600">
+              <strong className="text-[#275fe8]">Free mode</strong> — ideas, long-tail and questions come from real Google Autocomplete searches; popularity and difficulty are estimates. Connect DataForSEO later for exact monthly volumes and backlink lists.
+            </div>
+          )}
+          {Object.values(data.notes ?? {}).map((n) => (
+            <div key={n} className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-2 text-xs">{n}</div>
+          ))}
+
           {/* Seed keyword overview */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
             <div className="flex items-start justify-between gap-4 flex-wrap mb-4">
@@ -297,12 +322,17 @@ export default function KeywordResearchView() {
               </a>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              {[
+              {(data.mode === "free" ? [
+                { label: "Keyword ideas", value: data.ideas.length, sub: "from Google Autocomplete" },
+                { label: "Difficulty (est.)", value: data.seed?.kd ?? "—", sub: data.seed?.kd != null ? `${kdBand(data.seed.kd).label} · from who ranks` : "needs Open PageRank key" },
+                { label: "Questions", value: (data.questions?.length ?? 0) + data.paa.length, sub: "people are asking" },
+                { label: "Intent (est.)", value: data.seed?.intent ?? "—", sub: "" },
+              ] : [
                 { label: "Search volume", value: fmt(data.seed?.volume ?? null), sub: "per month" },
                 { label: "Keyword difficulty", value: data.seed?.kd ?? "—", sub: kdBand(data.seed?.kd ?? null).label },
                 { label: "CPC", value: money(data.seed?.cpc ?? null), sub: data.seed?.competition ? `${data.seed.competition.toLowerCase()} competition` : "" },
                 { label: "Intent", value: data.seed?.intent ?? "—", sub: "" },
-              ].map((m) => (
+              ]).map((m) => (
                 <div key={m.label} className="bg-slate-50 rounded-xl px-4 py-3">
                   <p className="text-[0.6875rem] text-slate-400 font-semibold uppercase tracking-wide">{m.label}</p>
                   <p className="text-xl font-bold text-slate-900 capitalize mt-0.5">{m.value}</p>
@@ -310,7 +340,7 @@ export default function KeywordResearchView() {
                 </div>
               ))}
               <div className="bg-slate-50 rounded-xl px-4 py-3">
-                <p className="text-[0.6875rem] text-slate-400 font-semibold uppercase tracking-wide mb-1.5">12-month trend</p>
+                <p className="text-[0.6875rem] text-slate-400 font-semibold uppercase tracking-wide mb-1.5">{data.mode === "free" ? "12-month interest (Google Trends)" : "12-month trend"}</p>
                 <Spark data={data.seed?.trend ?? []} />
               </div>
             </div>
@@ -352,14 +382,14 @@ export default function KeywordResearchView() {
                     <div className="flex items-start justify-between gap-3 mb-1">
                       <p className="font-bold text-slate-900">{c.name}</p>
                       <div className="flex items-center gap-2 flex-shrink-0 text-xs text-slate-500">
-                        <span>{fmt(c.volume)}/mo</span><KdBadge kd={c.avgKd} />
+                        <span>{c.volume ? `${fmt(c.volume)}/mo` : `${c.keywords.length} keywords`}</span>{c.avgKd !== null && <KdBadge kd={c.avgKd} />}
                       </div>
                     </div>
                     <p className="text-xs text-slate-500 mb-3"><span className="font-semibold text-slate-600">Pillar page:</span> {c.pillar} · <span className="capitalize">{c.intent}</span></p>
                     <div className="flex flex-wrap gap-1.5">
                       {c.keywords.map((k) => (
                         <button key={k.keyword} onClick={() => research(k.keyword)} className="text-xs bg-slate-50 border border-slate-200 rounded-full px-2.5 py-1 hover:border-[#275fe8] hover:text-[#275fe8]">
-                          {k.keyword} <span className="text-slate-400">{fmt(k.volume)}</span>
+                          {k.keyword}{k.volume !== null && <span className="text-slate-400"> {fmt(k.volume)}</span>}
                         </button>
                       ))}
                     </div>
@@ -372,12 +402,14 @@ export default function KeywordResearchView() {
           {section === "paa" && (
             <div>
               <div className="flex justify-end mb-3">
-                <button className={btn} onClick={() => downloadCSV(file("people-also-ask"), ["Question", "Answer snippet", "Source URL"], data.paa.map((q) => [q.question, q.answer, q.url]))}>
+                <button className={btn} onClick={() => downloadCSV(file("questions"), ["Question", "Source", "Answer snippet", "Source URL"],
+                  [...data.paa.map((q) => [q.question, "People Also Ask", q.answer, q.url]), ...(data.questions ?? []).map((q) => [q, "Google Autocomplete", "", ""])])}>
                   <DownloadIcon />Export CSV
                 </button>
               </div>
-              {!data.paa.length && <p className="text-sm text-slate-400 py-6 text-center">Google didn&apos;t show People Also Ask for this keyword.</p>}
-              <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+              {!data.paa.length && !(data.questions ?? []).length && <p className="text-sm text-slate-400 py-6 text-center">No questions found for this keyword.</p>}
+              {data.paa.length > 0 && <p className="text-[0.6875rem] font-semibold text-slate-400 uppercase tracking-[0.1em] mb-2">People Also Ask (Google)</p>}
+              <div className={`bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 ${data.paa.length ? "" : "hidden"}`}>
                 {data.paa.map((q) => (
                   <div key={q.question} className="px-5 py-3.5">
                     <button onClick={() => research(q.question)} className="text-sm font-semibold text-slate-800 text-left hover:text-[#275fe8]">{q.question}</button>
@@ -386,6 +418,16 @@ export default function KeywordResearchView() {
                   </div>
                 ))}
               </div>
+              {(data.questions ?? []).length > 0 && (
+                <div className="mt-4">
+                  <p className="text-[0.6875rem] font-semibold text-slate-400 uppercase tracking-[0.1em] mb-2">Questions people search (Google Autocomplete)</p>
+                  <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                    {(data.questions ?? []).map((q) => (
+                      <button key={q} onClick={() => research(q)} className="block w-full text-left px-5 py-2.5 text-sm text-slate-800 hover:text-[#275fe8] hover:bg-slate-50">{q}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {data.related.length > 0 && (
                 <div className="mt-4">
                   <p className="text-[0.6875rem] font-semibold text-slate-400 uppercase tracking-[0.1em] mb-2">Related searches</p>
@@ -401,14 +443,15 @@ export default function KeywordResearchView() {
             <div>
               <div className="flex justify-end gap-2 mb-3">
                 <a href={googleUrl(data.keyword, data.country)} target="_blank" rel="noopener noreferrer" className={btn}>Open in Google ↗</a>
-                <button className={btn} onClick={() => downloadCSV(file("google-results"), ["Position", "Title", "URL", "Domain", "Description"], data.serp.map((r) => [r.position, r.title, r.url, r.domain, r.description]))}>
+                <button className={btn} onClick={() => downloadCSV(file("google-results"), ["Position", "Title", "URL", "Domain", "Domain authority", "Description"], data.serp.map((r) => [r.position, r.title, r.url, r.domain, r.authority ?? "", r.description]))}>
                   <DownloadIcon />Export CSV
                 </button>
               </div>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
+              {!data.serp.length && <p className="text-sm text-slate-400 py-6 text-center">No Google results yet{data.mode === "free" ? " — add a free Serper key to see them" : ""}.</p>}
+              <div className={`overflow-x-auto border border-slate-200 rounded-xl bg-white ${data.serp.length ? "" : "hidden"}`}>
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 text-xs text-left text-slate-500">
-                    <tr><th className="px-3 py-2.5 w-10">#</th><th className="px-3 py-2.5">Page</th><th className="px-3 py-2.5">Domain</th><th className="px-3 py-2.5"></th></tr>
+                    <tr><th className="px-3 py-2.5 w-10">#</th><th className="px-3 py-2.5">Page</th><th className="px-3 py-2.5">Domain</th>{data.serp.some((r) => r.authority != null) && <th className="px-3 py-2.5">Authority</th>}<th className="px-3 py-2.5"></th></tr>
                   </thead>
                   <tbody>
                     {data.serp.map((r) => (
@@ -420,6 +463,7 @@ export default function KeywordResearchView() {
                           {r.description && <p className="text-xs text-slate-500 mt-0.5 max-w-[620px]">{r.description}</p>}
                         </td>
                         <td className="px-3 py-2.5 text-xs text-slate-600 whitespace-nowrap">{r.domain}</td>
+                        {data.serp.some((x) => x.authority != null) && <td className="px-3 py-2.5 text-xs font-semibold text-slate-700">{r.authority ?? "—"}</td>}
                         <td className="px-3 py-2.5">
                           <button onClick={() => { checkBacklinks(r.domain); document.getElementById("backlink-checker")?.scrollIntoView({ behavior: "smooth" }); }}
                             className="text-xs text-[#275fe8] font-semibold hover:underline whitespace-nowrap">Backlinks →</button>
@@ -455,14 +499,17 @@ export default function KeywordResearchView() {
           <div className="flex flex-col gap-4">
             {linksSavedAt && <SavedBar savedAt={linksSavedAt} onRefresh={() => checkBacklinks(links.target, true)} />}
             <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-              {[
+              {(links.mode === "free" ? [
+                ["Domain authority", links.summary.rank ?? "—", "out of 100 · Open PageRank"],
+                ["Global rank", links.summary.globalRank ? `#${links.summary.globalRank.toLocaleString()}` : "—", "among all websites"],
+              ] : [
                 ["Domain rank", links.summary.rank ?? "—", "out of 100"],
                 ["Backlinks", fmt(links.summary.backlinks), ""],
                 ["Referring domains", fmt(links.summary.referringDomains), ""],
                 ["Dofollow links", fmt(links.summary.dofollow), ""],
                 ["Broken backlinks", fmt(links.summary.brokenBacklinks), ""],
                 ["Spam score", links.summary.spamScore ?? "—", "lower is better"],
-              ].map(([label, value, sub]) => (
+              ]).map(([label, value, sub]) => (
                 <div key={label as string} className="bg-white border border-slate-200 rounded-xl px-4 py-3">
                   <p className="text-[0.6875rem] text-slate-400 font-semibold uppercase tracking-wide">{label}</p>
                   <p className="text-xl font-bold text-slate-900 mt-0.5">{value}</p>
@@ -470,7 +517,10 @@ export default function KeywordResearchView() {
                 </div>
               ))}
             </div>
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+            {links.mode === "free" && (
+              <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5">Free mode shows domain authority only. Lists of individual backlinks and referring domains need a paid backlink index (DataForSEO).</p>
+            )}
+            <div className={`flex items-center justify-between gap-2 flex-wrap ${links.mode === "free" ? "hidden" : ""}`}>
               <div className="flex gap-1 bg-slate-100 rounded-xl p-1">
                 {([["backlinks", `Top backlinks (${links.backlinks.length})`], ["domains", `Referring domains (${links.referringDomains.length})`]] as const).map(([k, l]) => (
                   <button key={k} onClick={() => setLinksTab(k)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${linksTab === k ? "bg-white text-[#275fe8] shadow-sm" : "text-slate-500"}`}>{l}</button>
@@ -484,7 +534,7 @@ export default function KeywordResearchView() {
                 <DownloadIcon />Export CSV
               </button>
             </div>
-            <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
+            <div className={`overflow-x-auto border border-slate-200 rounded-xl bg-white ${links.mode === "free" ? "hidden" : ""}`}>
               {linksTab === "backlinks" ? (
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 text-xs text-left text-slate-500">
