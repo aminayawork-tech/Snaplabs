@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
+import { scrapeMarkdown, firecrawlError } from "@/lib/firecrawl";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -8,32 +9,30 @@ export async function POST(req: NextRequest) {
   const { url } = await req.json();
   if (!url) return Response.json({ error: "URL required" }, { status: 400 });
 
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const FirecrawlApp = require("@mendable/firecrawl-js").default;
-  const fc = new FirecrawlApp({ apiKey: process.env.FIRECRAWL_API_KEY ?? "" });
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY ?? "" });
 
   try {
-    let scraped = await fc.scrapeUrl(url, { formats: ["markdown"] });
-    let markdown = (scraped?.markdown ?? scraped?.data?.markdown ?? "").slice(0, 12000);
+    let markdown = "";
+    let scrapeError = "";
+    try {
+      markdown = (await scrapeMarkdown(url)).slice(0, 12000);
+    } catch (e) {
+      scrapeError = firecrawlError(e);
+    }
 
-    // If first attempt fails, try adding/removing www
-    if (!markdown || scraped?.success === false) {
+    // If the first attempt fails, try adding/removing www
+    if (!markdown) {
       const urlObj = new URL(url);
-      const altHost = urlObj.hostname.startsWith("www.")
-        ? urlObj.hostname.slice(4)
-        : `www.${urlObj.hostname}`;
-      const altUrl = `${urlObj.protocol}//${altHost}${urlObj.pathname}${urlObj.search}`;
-      scraped = await fc.scrapeUrl(altUrl, { formats: ["markdown"] });
-      markdown = (scraped?.markdown ?? scraped?.data?.markdown ?? "").slice(0, 12000);
+      const altHost = urlObj.hostname.startsWith("www.") ? urlObj.hostname.slice(4) : `www.${urlObj.hostname}`;
+      try {
+        markdown = (await scrapeMarkdown(`${urlObj.protocol}//${altHost}${urlObj.pathname}${urlObj.search}`)).slice(0, 12000);
+      } catch (e) {
+        scrapeError ||= firecrawlError(e);
+      }
     }
 
     if (!markdown) {
-      const fcErr = scraped?.error ?? scraped?.data?.error ?? "";
-      const msg = fcErr
-        ? `Could not scrape that site: ${fcErr}`
-        : "Could not scrape that URL — the site may be blocking scrapers or is unreachable. Try a different URL.";
-      return Response.json({ error: msg }, { status: 422 });
+      return Response.json({ error: scrapeError || "Could not scrape that URL — the site may be blocking scrapers or is unreachable. Try a different URL." }, { status: 422 });
     }
 
     const response = await anthropic.messages.create({

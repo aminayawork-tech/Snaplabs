@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { scrapeMarkdown, crawlMarkdown, firecrawlError } from "@/lib/firecrawl";
 
 const SYSTEM = `You are a world-class marketing strategist and business intelligence analyst.
 Analyze scraped website content and return a comprehensive marketing audit in strict JSON format.`;
@@ -81,13 +82,11 @@ async function verifyUrl(raw: string): Promise<boolean> {
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function fetchPAA(fc: any, keyword: string): Promise<string[]> {
+async function fetchPAA(keyword: string): Promise<string[]> {
   try {
     const url = `https://www.google.com/search?q=${encodeURIComponent(keyword)}&hl=en`;
-    const res = await fc.scrapeUrl(url, { formats: ["markdown"] });
-    if (!res.success || !res.markdown) return [];
-    const md: string = res.markdown;
+    const md = await scrapeMarkdown(url);
+    if (!md) return [];
     const idx = md.search(/people\s+also\s+ask/i);
     if (idx === -1) return [];
     return md.slice(idx, idx + 4000)
@@ -108,32 +107,29 @@ export async function runResearch(
   onProgress?.(0, "Scraping website content");
 
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const FirecrawlApp = require("@mendable/firecrawl-js").default;
-    const fc = new FirecrawlApp({ apiKey: process.env.FIRECRAWL_API_KEY ?? "" });
-
     let markdown = "";
     let pagesCrawled = 1;
+    let scrapeError = "";
 
-    if (deepCrawl) {
-      const result = await fc.crawlUrl(url, { limit: 50 });
-      if (result.success && Array.isArray(result.data)) {
-        markdown = result.data.map((p: { markdown?: string }) => p.markdown ?? "").join("\n\n");
-        pagesCrawled = result.data.length;
-      }
-    } else {
-      const result = await fc.crawlUrl(url, { limit: 5 });
-      if (result.success && Array.isArray(result.data)) {
-        markdown = result.data.map((p: { markdown?: string }) => p.markdown ?? "").join("\n\n");
-        pagesCrawled = result.data.length;
-      } else {
-        const single = await fc.scrapeUrl(url, { formats: ["markdown"] });
-        if (single.success) markdown = single.markdown ?? "";
+    try {
+      const crawled = await crawlMarkdown(url, deepCrawl ? 50 : 5, deepCrawl ? 200 : 90);
+      markdown = crawled.markdown;
+      pagesCrawled = crawled.pages || 1;
+    } catch (e) {
+      scrapeError = firecrawlError(e);
+    }
+    // A crawl can fail or come back empty on sites that block crawlers; a single-page scrape often still works.
+    if (!markdown || markdown.trim().length < 30) {
+      try {
+        markdown = await scrapeMarkdown(url);
+        pagesCrawled = 1;
+      } catch (e) {
+        scrapeError = firecrawlError(e);
       }
     }
 
     if (!markdown || markdown.trim().length < 30) {
-      return { success: false, error: "Could not extract content from this site. Try enabling Deep Crawl." };
+      return { success: false, error: scrapeError || "Could not extract content from this site. Try enabling Deep Crawl." };
     }
 
     onProgress?.(1, "Extracting pages & structure");
@@ -192,7 +188,7 @@ export async function runResearch(
     const rawComps = (research.competitor_analysis ?? []) as CompObj[];
 
     const [paaResults, compVerifications] = await Promise.all([
-      Promise.allSettled(topKws.map(kw => fetchPAA(fc, kw))),
+      Promise.allSettled(topKws.map(kw => fetchPAA(kw))),
       Promise.allSettled(
         rawComps.map(comp => {
           const url = (comp.url ?? comp.website ?? "") as string;
